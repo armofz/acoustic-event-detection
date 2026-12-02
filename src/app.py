@@ -1,20 +1,21 @@
 """MVP server that runs the detector and sends what it hears to every open page through a WebSocket.
 Only events, probabilities and the spectrogram leave the detector.
-Run from the repo root: python src/app.py
+Run from the repo root: python src/app.py (see --help to add more folders with models)
 Then open http://localhost:8000 on this computer, or http://<computer's IP>:8000 on a phone in the same Wi-Fi.
 """
+import argparse
 import asyncio
 import csv
 import json
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from detector import Detector
-from make_logmel import MANIFEST
+from detector import MANIFEST, MODELS_DIRS, Detector
 
 
 pages = set()    # WebSockets of the open pages
@@ -35,7 +36,8 @@ async def send_all(text):
             pages.discard(page)
 
 
-detector = Detector(on_message=send_to_pages)
+# Created in main, after reading the folders with models from the command line
+detector = None
 
 
 @asynccontextmanager
@@ -79,4 +81,9 @@ app.mount("/", StaticFiles(directory="web", html=True))    # web/index.html
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--models-dir", type=Path, action="append", default=[],
+                        help="another folder with .pt files, can be repeated (models/ and results_v2/models/ are always used)")
+    args = parser.parse_args()
+    detector = Detector(on_message=send_to_pages, models_dirs=MODELS_DIRS + args.models_dir)
     uvicorn.run(app, host="0.0.0.0", port=8000)    # 0.0.0.0: reachable from other devices in the same network

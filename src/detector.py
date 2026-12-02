@@ -15,24 +15,35 @@ import sounddevice as sd
 import torch
 
 from make_cqt import cqt
-from make_logmel import MANIFEST, OUT_DIR, SAMPLE_RATE, SEGMENT_LENGTH, logmel
+from make_logmel import OUT_DIR, SAMPLE_RATE, SEGMENT_LENGTH, logmel
 from panns_models import load_panns
 from train import make_model
 
 
-MODELS_DIR = Path("models")
+# The MVP uses dataset v2: its test clips for the simulations and only the models trained on it
+MANIFEST = Path("data/splits/manifest_v2.csv")
+VERSION = MANIFEST.stem.removeprefix("manifest_")
+# Folders where the models are searched; app.py --models-dir adds more
+MODELS_DIRS = [Path("models"), Path("results_v2/models")]
 HOP_LENGTH = SAMPLE_RATE // 2    # a new 2 s window every 0.5 s
 STARTUP_S = 1.0
 MIN_LEVEL_DB = -50
 COOLDOWN_S = 5
 ALL_THREADS = torch.get_num_threads()
-PATTERNS = {"alarm": [400, 200, 400, 200, 400], "door_knock_bell": [150, 100, 150], "glass_breaking": [100, 50, 100, 50], 
-            "phone": [300, 150, 300], "siren": [1000, 400, 1000, 400, 1000, 400],}
+# Vibration pattern of every class that can alert, in ms (vibrate, pause, vibrate...).
+# The home sounds (speech, music, pets...) have no pattern because they never alert
+PATTERNS = {"alarm": [400, 200, 400, 200, 400], "siren": [1000, 400, 1000, 400, 1000, 400],
+            "glass_breaking": [100, 50, 100, 50], "door_knock_bell": [150, 100, 150],
+            "door_slam": [800], "crying": [200, 200, 200, 200, 200], "scream_shout": [600, 200, 200]}
+# Classes that alert when the detector starts. The other classes of PATTERNS start off and the user can activate them
+ALERT_EVENTS = {"alarm", "siren", "glass_breaking", "door_knock_bell"}
 
 
-def list_models():
-    """Model files that can be loaded"""
-    return sorted(f.name for f in MODELS_DIR.glob("*.pt") if (OUT_DIR / f"{features_name(f)}.npz").exists())
+def list_models(models_dirs):
+    """Model files of dataset v2 that can be loaded, as paths like 'results_v2/models/cnn14_waveform_v2_seed666.pt'"""
+    model_files = [f for folder in models_dirs for f in folder.glob("*.pt")]
+    return sorted(str(f) for f in model_files
+                  if features_name(f).endswith(f"_{VERSION}") and (OUT_DIR / f"{features_name(f)}.npz").exists())
 
 
 def features_name(model_file):
@@ -43,7 +54,7 @@ def features_name(model_file):
 def load_model(model_file):
     """Load a model trained by train.py, and returns its classes and a function from a 2 s waveform to class probabilities."""
     model_type, features = Path(model_file).name.split("_", 1)[0], features_name(model_file)
-    checkpoint = torch.load(MODELS_DIR / model_file, map_location="cpu")
+    checkpoint = torch.load(model_file, map_location="cpu")
     classes = checkpoint["classes"]
     data = np.load(OUT_DIR / f"{features}.npz")
     mean, std = float(data["mean"]), float(data["std"])
@@ -80,14 +91,15 @@ def test_clips():
 
 
 class Detector:
-    def __init__(self, on_message):
+    def __init__(self, on_message, models_dirs=MODELS_DIRS):
         self.on_message = on_message
+        self.models_dirs = models_dirs
         self.blocks = queue.Queue()    # 0.5 s blocks of audio from the microphone or from a simulated clip
         self.stream = None    # microphone stream while listening
         self.simulating = False
         self.clips = test_clips()
         self.model_name, self.classes, self.predict = None, [], None
-        self.events = set(PATTERNS)    # events the user wants to be alerted of
+        self.events = set(ALERT_EVENTS)    # events the user wants to be alerted of
         self.threshold = 0.6    # minimum probability to alert
         self.reset()
         threading.Thread(target=self.run, daemon=True).start()
@@ -99,7 +111,7 @@ class Detector:
 
     def status(self):
         return {"type": "status", "listening": self.stream is not None, "simulating": self.simulating,
-                "models": list_models(), "model": self.model_name, "classes": self.classes,
+                "models": list_models(self.models_dirs), "model": self.model_name, "classes": self.classes,
                 "events": sorted(self.events), "threshold": self.threshold, "patterns": PATTERNS}
 
     def handle(self, command):
@@ -108,14 +120,18 @@ class Detector:
             if command["type"] == "listen":
                 self.start_mic() if command["on"] else self.stop_mic()
             elif command["type"] == "model":
-                # The name comes from the page: only models of the models folder are accepted
-                if command["name"] not in list_models():
+                # The name comes from the page: only models of the models folders are accepted
+                if command["name"] not in list_models(self.models_dirs):
                     raise ValueError(f"Unknown model: {command['name']}")
                 # Load first, so if it fails the previous model stays selected
                 self.classes, self.predict = load_model(command["name"])
                 self.model_name = command["name"]
                 self.reset()
             elif command["type"] == "settings":
+                # Only classes with a vibration pattern can alert: the home sounds can never be activated
+                unknown = set(command["events"]) - set(PATTERNS)
+                if unknown:
+                    raise ValueError(f"These events cannot alert: {sorted(unknown)}")
                 self.events, self.threshold = set(command["events"]), float(command["threshold"])
             elif command["type"] == "simulate" and not self.simulating:
                 if command["event"] not in self.clips:

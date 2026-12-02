@@ -98,3 +98,17 @@ Home sounds (they never alert, 80 clips each):
 | Clips close to an alert class | Clinking glasses, ringtones, bells, beeps, explosions or ticking clocks would teach the model to ignore sounds that are almost alerts | FSD50K clips with any of these labels only go to the alert classes |
 | Clips with several labels | A clip can have 'Cough' and 'Speech', or 'Singing' and 'Music' | The most specific label wins |
 | 'phone' removed | FSD50K 'Telephone' mixes rings, dial tones and keypad beeps, ESC-50 has no phone class, and in a first version of v2 'phone' sent multitude of false positives. Besides, a mobile phone already notifies an user when it rings | Remove the class |
+
+
+# MVP for dataset v2 (02.12.26)
+
+The detector and the web page used the 5 classes of v1, including 'phone', and the simulations played test clips of manifest_v1. Now they use the 17 classes of v2 and its test clips, and only list the models trained on v2.
+
+| Reason | Description | Solution |
+| --- | --- | --- |
+| Classes of v2 | The page had a name and icon only for the 5 classes of v1, so it failed when a v2 model sent the probabilities of the 17 classes | Add a name and icon for the 17 classes and remove 'phone' |
+| Classes that can be activated | Door slam, crying and scream or shout had no vibration pattern | Give them patterns different from each other and from the alert classes: one long pulse, five short ones, and one long and one short |
+| Default events | All the events with a pattern were on at start | Only the 4 alert classes are on at start; the 3 that can be activated start off, and the home sounds cannot be activated |
+| Simulations | The simulations used the test clips of manifest_v1, and only the events with a pattern could be simulated | Use the test clips of manifest_v2, and add a selector to simulate a home sound and check that it does not alert |
+| Models in several folders | The final model is in results_v2/models (from Colab), while models/ keeps older runs with the same name | Search models/ and results_v2/models/, and add more folders with --models-dir. The page shows the full path, so two files with the same name are not confused |
+

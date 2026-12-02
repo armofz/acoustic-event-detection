@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sound alerts</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔔</text></svg>">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -34,7 +35,8 @@
       <label class="check"><input id="vibrate" type="checkbox"> Vibrate this device too</label>
       <h3>Events to alert and their vibration</h3>
       <ul id="events"></ul>
-      <p class="hint">Simulate plays a test clip (never seen by the model) as if it sounded now. Open <b>/?view=band</b> on a phone to use it as the wristband.</p>
+      <label>Home sound <select id="home-sound"></select> <button id="simulate-home" disabled>Simulate</button></label>
+      <p class="hint">Simulate plays a test clip (never seen by the model) as if it sounded now. Home sounds never alert. Open <b>/?view=band</b> on a phone to use it as the wristband.</p>
     </section>
   </main>
 

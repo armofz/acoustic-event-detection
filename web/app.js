@@ -1,10 +1,23 @@
 // Page of the MVP
+// Name and icon of the 17 classes of dataset v2: alert, can be activated and home sounds
 const EVENTS = {
   alarm: { name: "Alarm", icon: "⏰" },
-  door_knock_bell: { name: "Door (knock or bell)", icon: "🚪" },
-  glass_breaking: { name: "Glass breaking", icon: "💥" },
-  phone: { name: "Phone", icon: "📞" },
   siren: { name: "Siren", icon: "🚨" },
+  glass_breaking: { name: "Glass breaking", icon: "💥" },
+  door_knock_bell: { name: "Door (knock or bell)", icon: "🔔" },
+  door_slam: { name: "Door slam", icon: "🚪" },
+  crying: { name: "Crying", icon: "😢" },
+  scream_shout: { name: "Scream or shout", icon: "😱" },
+  speech: { name: "Speech", icon: "🗣️" },
+  cough_sneeze: { name: "Cough or sneeze", icon: "🤧" },
+  music: { name: "Music", icon: "🎵" },
+  clinks: { name: "Dishes and cutlery", icon: "🍽️" },
+  water_cooking: { name: "Water and cooking", icon: "🚰" },
+  appliances: { name: "Appliances", icon: "🔌" },
+  typing_paper: { name: "Typing and paper", icon: "⌨️" },
+  pets: { name: "Pets", icon: "🐾" },
+  footsteps_furniture: { name: "Footsteps and furniture", icon: "👣" },
+  outdoors: { name: "Outdoors", icon: "🌧️" },
 };
 const $ = (id) => document.getElementById(id);
 const bandView = new URLSearchParams(location.search).get("view") === "band";
@@ -42,6 +55,11 @@ function showStatus(data) {
       <button data-test="${event}">Test</button>
       <button data-simulate="${event}" ${!data.model || data.simulating ? "disabled" : ""}>Simulate</button>
     </li>`).join("");
+  // Home sounds: the classes of the model without a vibration pattern, they never alert
+  const homeSounds = data.classes.filter((event) => !(event in data.patterns));
+  $("home-sound").innerHTML = homeSounds.map((event) =>
+    `<option value="${event}">${EVENTS[event].icon} ${EVENTS[event].name}</option>`).join("");
+  $("simulate-home").disabled = !data.model || data.simulating;
 }
 
 function patternBar(pattern) {
@@ -65,6 +83,8 @@ $("events").onclick = (click) => {
   if (test) buzz(detectorStatus.patterns[test], { event: test });
   if (simulate) { playNextSimulation = true; send({ type: "simulate", event: simulate }); }
 };
+
+$("simulate-home").onclick = () => { playNextSimulation = true; send({ type: "simulate", event: $("home-sound").value }); };
 
 // What it hears
 function showFrame(data) {
