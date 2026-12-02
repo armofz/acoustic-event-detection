@@ -118,6 +118,8 @@ class Detector:
         self.blocks = queue.Queue()    # 0.5 s blocks of audio from the microphone or from a simulated clip
         self.stream = None    # microphone stream while listening
         self.simulating = False
+        # Class of the clip being simulated, and whether the page asked to stop it
+        self.simulated_event, self.stop_requested = None, False
         self.clips = test_clips()
         self.model_name, self.classes, self.predict = None, [], None
         self.events = set(ALERT_EVENTS)    # events the user wants to be alerted of
@@ -133,13 +135,14 @@ class Detector:
         self.n_blocks, self.candidate, self.last_alert = 0, None, {}
 
     def status(self):
-        return {"type": "status", "listening": self.stream is not None, "simulating": self.simulating,
+        return {"type": "status", "listening": self.stream is not None,
+                "simulating": self.simulating, "simulated_event": self.simulated_event,
                 "models": list_models(self.models_dirs), "model": self.model_name, "classes": self.classes,
                 "events": sorted(self.events), "threshold": self.threshold,
                 "patterns": self.patterns, "pattern_library": PATTERN_LIBRARY}
 
     def handle(self, command):
-        """Listen, model, settings, pattern or simulate."""
+        """Listen, model, settings, pattern, simulate or stop the simulation."""
         try:
             if command["type"] == "listen":
                 self.start_mic() if command["on"] else self.stop_mic()
@@ -168,9 +171,11 @@ class Detector:
                 if command["event"] not in self.clips:
                     raise ValueError(f"Unknown event: {command['event']}")
                 clip = random.choice(self.clips[command["event"]])
-                self.simulating = True
+                self.simulating, self.simulated_event, self.stop_requested = True, command["event"], False
                 threading.Thread(target=self.play_clip, args=(clip,), daemon=True).start()
                 self.on_message({"type": "simulation", "event": command["event"], "clip_id": clip["clip_id"]})
+            elif command["type"] == "stop_simulation":
+                self.stop_requested = True
         except Exception as error:
             self.on_message({"type": "error", "message": str(error)})
         self.on_message(self.status())
@@ -198,10 +203,12 @@ class Detector:
             silence = np.zeros(SAMPLE_RATE, dtype=np.float32)
             audio = np.concatenate([silence, waveform, silence])
             for start in range(0, len(audio) - HOP_LENGTH + 1, HOP_LENGTH):
+                if self.stop_requested:
+                    break
                 self.blocks.put(audio[start:start + HOP_LENGTH])
                 time.sleep(HOP_LENGTH / SAMPLE_RATE)
         finally:
-            self.simulating = False
+            self.simulating, self.simulated_event = False, None
             if was_listening:
                 self.start_mic()
             self.on_message(self.status())

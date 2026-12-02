@@ -41,6 +41,18 @@
     </section>
   </main>
 
+  <!-- Consent before listening: the microphone only starts if the user accepts -->
+  <dialog id="consent">
+    <h2>Start listening?</h2>
+    <p>The app will listen with the microphone of this computer and check every half second for the sounds you chose.</p>
+    <p>The audio is processed only on this computer, in memory. It is never saved and never sent anywhere: the other devices only receive the detected events, the sound level and a low-resolution spectrogram.</p>
+    <p>You can stop listening at any time.</p>
+    <div class="dialog-buttons">
+      <button id="consent-cancel">Cancel</button>
+      <button id="consent-accept" class="primary">Accept and start listening</button>
+    </div>
+  </dialog>
+
   <!-- Wristband view: phone or watch -->
   <main id="band-view" hidden>
     <div class="band big"><div class="band-screen" id="band-screen-big"><span class="icon">🔕</span><span class="name">Waiting…</span></div></div>

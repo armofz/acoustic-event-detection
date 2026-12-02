@@ -22,6 +22,8 @@ const EVENTS = {
 const $ = (id) => document.getElementById(id);
 const bandView = new URLSearchParams(location.search).get("view") === "band";
 let socket, detectorStatus = {}, playNextSimulation = false;
+// Sound of the simulated clip played by this page, so it can be stopped
+let simulationAudio = null;
 
 // Connection with the detector
 function connect() {
@@ -55,7 +57,8 @@ function showStatus(data) {
         `<option ${name === data.patterns[event] ? "selected" : ""}>${name}</option>`).join("")}</select>
       ${patternBar(data.pattern_library[data.patterns[event]])}
       <button data-test="${event}">Test</button>
-      <button data-simulate="${event}" ${!data.model || data.simulating ? "disabled" : ""}>Simulate</button>
+      ${data.simulating && data.simulated_event === event ? `<button data-stop="${event}">Stop</button>` :
+        `<button data-simulate="${event}" ${!data.model || data.simulating ? "disabled" : ""}>Simulate</button>`}
     </li>`).join("");
   // Warn when two events that are on use the same pattern, because the user could not tell them apart
   const eventsByPattern = {};
@@ -64,9 +67,16 @@ function showStatus(data) {
     .filter((names) => names.length > 1).map((names) => `${names.join(" and ")} use the same pattern.`).join(" ");
   // Home sounds: the classes of the model without a vibration pattern, they never alert
   const homeSounds = data.classes.filter((event) => !(event in data.patterns));
+  // Rebuilding the list keeps the chosen sound; while a home sound is simulated, it shows that one
+  const chosenHomeSound = $("home-sound").value;
   $("home-sound").innerHTML = homeSounds.map((event) =>
     `<option value="${event}">${EVENTS[event].icon} ${EVENTS[event].name}</option>`).join("");
-  $("simulate-home").disabled = !data.model || data.simulating;
+  if (homeSounds.includes(chosenHomeSound)) $("home-sound").value = chosenHomeSound;
+  // The home sound button becomes Stop while a home sound is being simulated
+  const simulatingHomeSound = data.simulating && homeSounds.includes(data.simulated_event);
+  if (simulatingHomeSound) $("home-sound").value = data.simulated_event;
+  $("simulate-home").textContent = simulatingHomeSound ? "Stop" : "Simulate";
+  $("simulate-home").disabled = !simulatingHomeSound && (!data.model || data.simulating);
 }
 
 function patternBar(pattern) {
@@ -80,7 +90,13 @@ function sendSettings() {
   send({ type: "settings", events, threshold: Number($("threshold").value) });
 }
 
-$("listen").onclick = () => send({ type: "listen", on: !detectorStatus.listening });
+// Listening needs the user's consent every time it starts; stopping does not
+$("listen").onclick = () => {
+  if (detectorStatus.listening) send({ type: "listen", on: false });
+  else $("consent").showModal();
+};
+$("consent-accept").onclick = () => { $("consent").close(); send({ type: "listen", on: true }); };
+$("consent-cancel").onclick = () => $("consent").close();
 $("model").onchange = () => { if ($("model").value) send({ type: "model", name: $("model").value }); };
 $("threshold").oninput = () => { $("threshold-value").textContent = `${Math.round($("threshold").value * 100)} %`; };
 $("threshold").onchange = sendSettings;
@@ -91,12 +107,22 @@ $("events").onchange = (change) => {
   else sendSettings();
 };
 $("events").onclick = (click) => {
-  const { test, simulate } = click.target.dataset;
+  const { test, simulate, stop } = click.target.dataset;
+  if (stop) stopSimulation();
   if (test) buzz(detectorStatus.pattern_library[detectorStatus.patterns[test]], { event: test });
   if (simulate) { playNextSimulation = true; send({ type: "simulate", event: simulate }); }
 };
 
-$("simulate-home").onclick = () => { playNextSimulation = true; send({ type: "simulate", event: $("home-sound").value }); };
+$("simulate-home").onclick = () => {
+  if (detectorStatus.simulating) stopSimulation();
+  else { playNextSimulation = true; send({ type: "simulate", event: $("home-sound").value }); }
+};
+
+function stopSimulation() {
+  send({ type: "stop_simulation" });
+  if (simulationAudio) simulationAudio.pause();
+  simulationAudio = null;
+}
 
 // What it hears
 function showFrame(data) {
@@ -170,7 +196,10 @@ function playSimulation(data) {
   // Only the page that asked for the simulation plays the sound, after the 1 s of silence of the detector
   if (!playNextSimulation) return;
   playNextSimulation = false;
-  setTimeout(() => new Audio(`/clip/${encodeURIComponent(data.clip_id)}`).play(), 1000);
+  const audio = new Audio(`/clip/${encodeURIComponent(data.clip_id)}`);
+  simulationAudio = audio;
+  // If the simulation was stopped during the 1 s of silence, the sound is not played
+  setTimeout(() => { if (simulationAudio === audio) audio.play(); }, 1000);
 }
 
 // Wristband view (phone)
