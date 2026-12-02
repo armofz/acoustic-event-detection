@@ -78,7 +78,7 @@ Evaluate the chosen model on the test split and log the result in MLflow. Run it
 python src/evaluate.py --model cnn14 --model-file models/cnn14_waveform_v2_seed666.pt --manifest data/splits/manifest_v2.csv --features data/processed/waveform_v2.npz
 ```
 
-Start the real-time detector and the web page http://localhost:8000. On a phone in the same Wi-Fi, open `http://<computer's IP>:8000/?view=band` to use it as the wristband. The page lists the dataset v2 models found in *models/* and *results_v2/models/*; the 4 alert classes are on at start, the 3 classes that can be activated are off, and the home sounds never alert.
+Start the real-time detector and the web page http://localhost:8000. On a phone in the same Wi-Fi, open `http://<computer's IP>:8000/?view=band` to use it as the wristband. The page lists the dataset v2 models found in *models/* and *results_v2/models/*; the 4 alert classes are on at start, the 3 classes that can be activated are off, and the home sounds never alert. The vibration pattern of every event can be chosen in the page from a list of 18 patterns; the choice is kept while the server is running.
 
 - `--models-dir`: another folder with .pt files, can be repeated (default: only *models/* and *results_v2/models/*)
 

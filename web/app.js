@@ -51,10 +51,17 @@ function showStatus(data) {
     <li>
       <label class="check"><input type="checkbox" value="${event}" ${data.events.includes(event) ? "checked" : ""}>
         ${EVENTS[event].icon} ${EVENTS[event].name}</label>
-      ${patternBar(data.patterns[event])}
+      <select data-pattern="${event}">${Object.keys(data.pattern_library).map((name) =>
+        `<option ${name === data.patterns[event] ? "selected" : ""}>${name}</option>`).join("")}</select>
+      ${patternBar(data.pattern_library[data.patterns[event]])}
       <button data-test="${event}">Test</button>
       <button data-simulate="${event}" ${!data.model || data.simulating ? "disabled" : ""}>Simulate</button>
     </li>`).join("");
+  // Warn when two events that are on use the same pattern, because the user could not tell them apart
+  const eventsByPattern = {};
+  data.events.forEach((event) => (eventsByPattern[data.patterns[event]] ??= []).push(EVENTS[event].name));
+  $("pattern-warning").textContent = Object.values(eventsByPattern)
+    .filter((names) => names.length > 1).map((names) => `${names.join(" and ")} use the same pattern.`).join(" ");
   // Home sounds: the classes of the model without a vibration pattern, they never alert
   const homeSounds = data.classes.filter((event) => !(event in data.patterns));
   $("home-sound").innerHTML = homeSounds.map((event) =>
@@ -65,7 +72,7 @@ function showStatus(data) {
 function patternBar(pattern) {
   // Vibration in black, pauses in white.
   return `<div class="pattern">${pattern.map((ms, i) =>
-    `<span class="${i % 2 === 0 ? "on" : ""}" style="width:${(100 * ms) / 3000}%"></span>`).join("")}</div>`;
+    `<span class="${i % 2 === 0 ? "on" : ""}" style="width:${(100 * ms) / 3500}%"></span>`).join("")}</div>`;
 }
 
 function sendSettings() {
@@ -77,10 +84,15 @@ $("listen").onclick = () => send({ type: "listen", on: !detectorStatus.listening
 $("model").onchange = () => { if ($("model").value) send({ type: "model", name: $("model").value }); };
 $("threshold").oninput = () => { $("threshold-value").textContent = `${Math.round($("threshold").value * 100)} %`; };
 $("threshold").onchange = sendSettings;
-$("events").onchange = sendSettings;
+$("events").onchange = (change) => {
+  // A pattern menu sends the new pattern; a checkbox sends the events that are on
+  const event = change.target.dataset.pattern;
+  if (event) send({ type: "pattern", event, name: change.target.value });
+  else sendSettings();
+};
 $("events").onclick = (click) => {
   const { test, simulate } = click.target.dataset;
-  if (test) buzz(detectorStatus.patterns[test], { event: test });
+  if (test) buzz(detectorStatus.pattern_library[detectorStatus.patterns[test]], { event: test });
   if (simulate) { playNextSimulation = true; send({ type: "simulate", event: simulate }); }
 };
 

@@ -30,11 +30,32 @@ STARTUP_S = 1.0
 MIN_LEVEL_DB = -50
 COOLDOWN_S = 5
 ALL_THREADS = torch.get_num_threads()
-# Vibration pattern of every class that can alert, in ms (vibrate, pause, vibrate...).
+# Vibration patterns the user can choose from, in ms (vibrate, pause, vibrate...), each one at most about 3 s
+PATTERN_LIBRARY = {
+    "one_short": [300],
+    "one_long": [800],
+    "one_very_long": [2000],
+    "two_quick": [100, 50, 100, 50],
+    "two_short": [150, 100, 150],
+    "two_long": [800, 300, 800],
+    "short_long": [200, 200, 600],
+    "long_short": [600, 200, 200],
+    "three_short": [200, 200, 200, 200, 200],
+    "three_medium": [400, 200, 400, 200, 400],
+    "three_very_long": [900, 300, 900, 300, 900],
+    "long_short_long": [600, 200, 200, 200, 600],
+    "four_quick": [100, 100, 100, 100, 100, 100, 100],
+    "heartbeat": [100, 100, 100, 600, 100, 100, 100],
+    "ramp_up": [100, 150, 200, 150, 300, 150, 500],
+    "ramp_down": [500, 150, 300, 150, 200, 150, 100],
+    "five_medium": [250, 100, 250, 100, 250, 100, 250, 100, 250],
+    "sos": [100, 100, 100, 100, 100, 300, 400, 100, 400, 100, 400, 300, 100, 100, 100, 100, 100],
+}
+# Default pattern of every class that can alert. The user can change it in the page.
 # The home sounds (speech, music, pets...) have no pattern because they never alert
-PATTERNS = {"alarm": [400, 200, 400, 200, 400], "siren": [1000, 400, 1000, 400, 1000, 400],
-            "glass_breaking": [100, 50, 100, 50], "door_knock_bell": [150, 100, 150],
-            "door_slam": [800], "crying": [200, 200, 200, 200, 200], "scream_shout": [600, 200, 200]}
+PATTERNS = {"alarm": "three_medium", "siren": "three_very_long", "glass_breaking": "two_quick",
+            "door_knock_bell": "two_short", "door_slam": "one_long", "crying": "three_short",
+            "scream_shout": "long_short"}
 # Classes that alert when the detector starts. The other classes of PATTERNS start off and the user can activate them
 ALERT_EVENTS = {"alarm", "siren", "glass_breaking", "door_knock_bell"}
 
@@ -100,6 +121,8 @@ class Detector:
         self.clips = test_clips()
         self.model_name, self.classes, self.predict = None, [], None
         self.events = set(ALERT_EVENTS)    # events the user wants to be alerted of
+        # Pattern chosen for every event. It is kept in memory only, so it goes back to PATTERNS on restart
+        self.patterns = dict(PATTERNS)
         self.threshold = 0.6    # minimum probability to alert
         self.reset()
         threading.Thread(target=self.run, daemon=True).start()
@@ -112,10 +135,11 @@ class Detector:
     def status(self):
         return {"type": "status", "listening": self.stream is not None, "simulating": self.simulating,
                 "models": list_models(self.models_dirs), "model": self.model_name, "classes": self.classes,
-                "events": sorted(self.events), "threshold": self.threshold, "patterns": PATTERNS}
+                "events": sorted(self.events), "threshold": self.threshold,
+                "patterns": self.patterns, "pattern_library": PATTERN_LIBRARY}
 
     def handle(self, command):
-        """Listen, model, settings or simulate."""
+        """Listen, model, settings, pattern or simulate."""
         try:
             if command["type"] == "listen":
                 self.start_mic() if command["on"] else self.stop_mic()
@@ -133,6 +157,13 @@ class Detector:
                 if unknown:
                     raise ValueError(f"These events cannot alert: {sorted(unknown)}")
                 self.events, self.threshold = set(command["events"]), float(command["threshold"])
+            elif command["type"] == "pattern":
+                # Only the classes that can alert have a pattern, and only patterns of the library can be chosen
+                if command["event"] not in PATTERNS:
+                    raise ValueError(f"This event cannot alert: {command['event']}")
+                if command["name"] not in PATTERN_LIBRARY:
+                    raise ValueError(f"Unknown pattern: {command['name']}")
+                self.patterns[command["event"]] = command["name"]
             elif command["type"] == "simulate" and not self.simulating:
                 if command["event"] not in self.clips:
                     raise ValueError(f"Unknown event: {command['event']}")
@@ -200,5 +231,5 @@ class Detector:
         if is_candidate and self.candidate == event and time.time() - self.last_alert.get(event, 0) > COOLDOWN_S:
             self.last_alert[event] = time.time()
             self.on_message({"type": "alert", "event": event, "confidence": round(confidence, 3),
-                             "pattern": PATTERNS[event], "time": time.strftime("%H:%M:%S")})
+                             "pattern": PATTERN_LIBRARY[self.patterns[event]], "time": time.strftime("%H:%M:%S")})
         self.candidate = event if is_candidate else None

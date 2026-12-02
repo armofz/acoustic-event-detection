@@ -112,3 +112,16 @@ The detector and the web page used the 5 classes of v1, including 'phone', and t
 | Simulations | The simulations used the test clips of manifest_v1, and only the events with a pattern could be simulated | Use the test clips of manifest_v2, and add a selector to simulate a home sound and check that it does not alert |
 | Models in several folders | The final model is in results_v2/models (from Colab), while models/ keeps older runs with the same name | Search models/ and results_v2/models/, and add more folders with --models-dir. The page shows the full path, so two files with the same name are not confused |
 
+
+# Vibration patterns chosen by the user (02.12.26)
+
+Each event had a fixed vibration pattern. Now the user can choose it in the page from a library of 18 patterns, which differ in the number of pulses (1 to 9), their length and their rhythm (regular, in pairs, getting longer or shorter).
+
+| Reason | Description | Solution |
+| --- | --- | --- |
+| Personal patterns | A fixed pattern may be hard to recognise for a user, or two events may feel too similar | A menu next to every event with the patterns of the library. The alerts, the Test button and the wristband use the chosen one |
+| Patterns of at most about 3 s | The siren pattern lasted 4.2 s, too long for a short alert | Shorten it to three pulses of 0.9 s (3.3 s); the other default patterns stay the same |
+| Shared patterns | If two events that are on use the same pattern, the user cannot tell them apart | Allow it, but show a warning in the page |
+| Commands from the page | A page could send an event without pattern (a home sound) or a pattern that does not exist | The server only accepts the 7 classes that can alert and the patterns of the library, and returns an error otherwise |
+| Persistence | Saving the choice would need a file with user settings | Keep it in memory while the server is running; after a restart the default patterns come back |
+
