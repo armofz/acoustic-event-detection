@@ -78,13 +78,24 @@ Evaluate the chosen model on the test split and log the result in MLflow. Run it
 python src/evaluate.py --model cnn14 --model-file models/cnn14_waveform_v2_seed666.pt --manifest data/splits/manifest_v2.csv --features data/processed/waveform_v2.npz
 ```
 
-Measure on the CPU how long the detector takes to process each 0.5 s block with real test clips. It saves a CSV, a histogram and the CPU and torch threads used in *results/latency*.
+Measure on the CPU how long the detector takes to process each 0.5 s block with real test clips. It saves a CSV, a histogram and the CPU and torch threads used in *results/latency/*.
 
 - `--model-file`: the .pt file to measure (default: *results_v2/models/cnn14_waveform_v2_seed666.pt*)
 - `--n`: measured blocks (default: 200), after `--warmup` blocks (default: 10)
 
 ```bash
 python src/measure_latency.py --model-file results_v2/models/cnn14_waveform_v2_seed666.pt
+```
+
+Compare what the detector sees with what the model saw in training. Every clip of a split is played through the detector loop in 0.5 s blocks, and the probabilities and level of each window are saved, together with the prediction of the loudest 2 s segment. The analysis applies the alert rule of the detector and saves the recall of each alert class, the false alarm rate, a threshold curve (0.30 to 0.95) and the time from the start of the event to the alert, in *results/windows/*. Choose the threshold with the validation split.
+
+- `--split`: val or test
+- `--events`: only in analyze_windows.py, default (4 alert classes) or all (7, with the classes that can be activated)
+- `--threshold`: only in analyze_windows.py (default: 0.6)
+
+```bash
+python src/predict_windows.py --split val
+python src/analyze_windows.py --split val --events default
 ```
 
 Start the real-time detector and the web page http://localhost:8000. On a phone in the same Wi-Fi, open `http://<computer's IP>:8000/?view=band` to use it as the wristband. The page lists the dataset v2 models found in *models/* and *results_v2/models/*; the 4 alert classes are on at start, the 3 classes that can be activated are off, and the home sounds never alert. The vibration pattern of every event can be chosen in the page from a list of 18 patterns; the choice is kept while the server is running.
