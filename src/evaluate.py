@@ -3,6 +3,7 @@ Run from the repo root: python src/evaluate.py --model --model-file  --manifest 
 """
 import argparse
 import os
+import sys
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -25,6 +26,12 @@ def parse_args():
 
 def main():
     args = parse_args()
+    mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
+    mlflow.set_experiment("final_evaluation")
+    done = mlflow.search_runs(experiment_names=["final_evaluation"],
+                              filter_string=f"params.model_file = '{args.model_file.name}'")
+    if not done.empty:
+        sys.exit(f"{args.model_file.name} is already evaluated on test (run {done['run_id'][0]})")
     X, y, classes, splits = load_data(args.manifest, args.features)
     X_test, y_test = X[splits == "test"], y[splits == "test"]
 
@@ -41,8 +48,6 @@ def main():
     print(report)
     print("  ".join(f"{k} {v:.3f}" for k, v in metrics.items()))
 
-    mlflow.set_tracking_uri(os.environ.get("MLFLOW_TRACKING_URI", "sqlite:///mlflow.db"))
-    mlflow.set_experiment("final_evaluation")
     with mlflow.start_run(run_name=f"test_{args.model_file.stem}"):
         mlflow.log_params({"model": args.model, "model_file": args.model_file.name, "features": args.features.name,
                            "manifest": args.manifest.name, "n_test": len(y_test), "device": DEVICE})
