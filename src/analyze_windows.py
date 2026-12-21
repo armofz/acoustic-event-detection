@@ -10,7 +10,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 
-from detector import ALERT_EVENTS, COOLDOWN_S, MIN_LEVEL_DB, PATTERNS
+from detector import ALERT_EVENTS, PATTERNS, Detector
 
 THRESHOLDS = np.round(np.linspace(0.30, 0.95, 14), 2)
 
@@ -31,18 +31,15 @@ def read_csv(path):
         return list(csv.DictReader(f))
 
 
-def detector_alerts(windows, classes, events, threshold):
-    """Alerts of one clip with the rule of Detector.decide"""
-    alerts, candidate, last_alert = [], None, {}
+def detector_alerts(detector, windows, events, threshold):
+    """Alerts of one clip with Detector.decide, as (event, end of the window in s)"""
+    alerts = []
+    detector.reset()
+    detector.events, detector.threshold = events, threshold
+    detector.on_message = lambda message: alerts.append((message["event"], end_s))
     for row in windows:
-        probabilities = [float(row[cls]) for cls in classes]
-        event = classes[int(np.argmax(probabilities))]
-        is_candidate = event in events and max(probabilities) >= threshold and float(row["level_db"]) >= MIN_LEVEL_DB
         end_s = float(row["end_s"])
-        if is_candidate and candidate == event and end_s - last_alert.get(event, -COOLDOWN_S - 1) > COOLDOWN_S:
-            alerts.append((event, end_s))
-            last_alert[event] = end_s
-        candidate = event if is_candidate else None
+        detector.decide(np.array([float(row[cls]) for cls in detector.classes]), float(row["level_db"]), now=end_s)
     return alerts
 
 
@@ -77,8 +74,10 @@ def main():
     classes = [column for column in clips[0] if column not in
                {"clip_id", "class", "source", "duration_s", "event_start_s", "loudest_offset_s"}]
     suffix = f"{args.events}"
+    detector = Detector(on_message=None)
+    detector.classes = classes
 
-    alerts = {clip["clip_id"]: detector_alerts(windows_by_clip[clip["clip_id"]], classes, events, args.threshold)
+    alerts = {clip["clip_id"]: detector_alerts(detector, windows_by_clip[clip["clip_id"]], events, args.threshold)
               for clip in clips}
     detector_view = rates(clips, {i: {event for event, _ in a} for i, a in alerts.items()}, events)
     loudest = {clip["clip_id"]: loudest_alert(clip, classes, events, args.threshold) for clip in clips}
@@ -95,8 +94,8 @@ def main():
 
     curve = []
     for threshold in THRESHOLDS:
-        alerted = {clip["clip_id"]: {event for event, _ in detector_alerts(windows_by_clip[clip["clip_id"]],
-                                                                            classes, events, threshold)} for clip in clips}
+        alerted = {clip["clip_id"]: {event for event, _ in detector_alerts(detector, windows_by_clip[clip["clip_id"]],
+                                                                            events, threshold)} for clip in clips}
         curve.append({"threshold": threshold, **{k: round(v, 3) for k, v in rates(clips, alerted, events).items()}})
     with open(args.dir / f"{name}_thresholds_{suffix}.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(f, fieldnames=curve[0].keys())

@@ -139,9 +139,12 @@ class Detector:
                 "patterns": self.patterns, "pattern_library": PATTERN_LIBRARY}
 
     def handle(self, command):
-        """Listen, model, settings, pattern, simulate or stop the simulation."""
+        """Listen, model, settings, pattern, simulate or stop the simulation. Returns the error message, if any."""
+        error_message = None
         try:
             if command["type"] == "listen":
+                if self.simulating:
+                    raise ValueError("Wait until the simulation ends")
                 self.start_mic() if command["on"] else self.stop_mic()
             elif command["type"] == "model":
                 if command["name"] not in list_models(self.models_dirs):
@@ -171,8 +174,9 @@ class Detector:
             elif command["type"] == "stop_simulation":
                 self.stop_requested = True
         except Exception as error:
-            self.on_message({"type": "error", "message": str(error)})
+            error_message = str(error)
         self.on_message(self.status())
+        return error_message
 
     def start_mic(self):
         if self.stream is None:
@@ -230,13 +234,15 @@ class Detector:
             self.decide(probabilities, float(10 * np.log10(np.mean(self.window ** 2) + 1e-10)))
         return frame
 
-    def decide(self, probabilities, level_db):
-        """Alert when the same selected event is the most likely one, above the threshold, in 2 windows in a row."""
+    def decide(self, probabilities, level_db, now=None):
+        """Alert when the same selected event is the most likely one, above the threshold, in 2 windows in a row.
+        now is the time in s (the clock by default; analyze_windows.py passes the time of each window)."""
+        now = time.time() if now is None else now
         event = self.classes[int(np.argmax(probabilities))]
         confidence = float(np.max(probabilities))
         is_candidate = event in self.events and confidence >= self.threshold and level_db >= MIN_LEVEL_DB
-        if is_candidate and self.candidate == event and time.time() - self.last_alert.get(event, 0) > COOLDOWN_S:
-            self.last_alert[event] = time.time()
+        if is_candidate and self.candidate == event and now - self.last_alert.get(event, float("-inf")) > COOLDOWN_S:
+            self.last_alert[event] = now
             self.on_message({"type": "alert", "event": event, "confidence": round(confidence, 3),
                              "pattern": PATTERN_LIBRARY[self.patterns[event]], "time": time.strftime("%H:%M:%S")})
         self.candidate = event if is_candidate else None

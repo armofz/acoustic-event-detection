@@ -36,9 +36,7 @@ async def send_all(text):
             pages.discard(page)
 
 
-# Created in main, after reading the folders with models from the command line
 detector = None
-
 
 @asynccontextmanager
 async def lifespan(app):
@@ -57,10 +55,18 @@ async def websocket(page: WebSocket):
     await page.accept()
     pages.add(page)
     await page.send_text(json.dumps(detector.status()))
+    # Only the page of this computer can give commands (start the microphone, change settings); phones only listen
+    is_local = page.client.host in ("127.0.0.1", "::1")
     try:
         while True:
             command = json.loads(await page.receive_text())
-            await asyncio.to_thread(detector.handle, command)    # in a thread, loading a model takes a few seconds
+            if not is_local:
+                await page.send_text(json.dumps({"type": "error", "message": "Only the computer can change the detector"}))
+                continue
+            # In a thread, because loading a model takes a few seconds; the error only goes to this page
+            error = await asyncio.to_thread(detector.handle, command)
+            if error:
+                await page.send_text(json.dumps({"type": "error", "message": error}))
     except (WebSocketDisconnect, RuntimeError):
         pass
     finally:
