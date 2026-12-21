@@ -107,6 +107,12 @@ python src/app.py --models-dir my_models
 ```
 The server listens on all network interfaces and has no authentication, use it only on a trusted network.
 
+Make the tables and figures of the report from the saved results, without running any model. Test results of each seed with their mean and standard deviation (from MLflow), class distribution, log-Mel and CQT of one clip, normalized confusion matrix and reliability diagram on test (from *results/windows/*). They are saved in *results/report/*.
+
+```bash
+MLFLOW_TRACKING_URI=sqlite:///results_v2/mlflow.db python src/report.py
+```
+
 ## Train on Google Colab (GPU)
 
 `notebooks/train_colab.ipynb` trains all the models of the comparison with dataset v2 and 3 seeds (123, 333, 666) in one run, on a free T4 GPU:
