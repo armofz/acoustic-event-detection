@@ -13,6 +13,7 @@ import librosa
 import numpy as np
 import sounddevice as sd
 import torch
+from threadpoolctl import threadpool_limits
 
 from make_cqt import cqt
 from make_logmel import OUT_DIR, SAMPLE_RATE, SEGMENT_LENGTH, logmel
@@ -20,17 +21,16 @@ from panns_models import load_panns
 from train import make_model
 
 
-# The MVP uses dataset v2: its test clips for the simulations and only the models trained on it
+# The MVP uses dataset v2
 MANIFEST = Path("data/splits/manifest_v2.csv")
 VERSION = MANIFEST.stem.removeprefix("manifest_")
-# Folders where the models are searched; app.py --models-dir adds more
 MODELS_DIRS = [Path("models"), Path("results_v2/models")]
 HOP_LENGTH = SAMPLE_RATE // 2    # a new 2 s window every 0.5 s
 STARTUP_S = 1.0
 MIN_LEVEL_DB = -50
 COOLDOWN_S = 5
 ALL_THREADS = torch.get_num_threads()
-# Vibration patterns the user can choose from, in ms (vibrate, pause, vibrate...), each one at most about 3 s
+threadpool_limits(limits=1, user_api="blas")
 PATTERN_LIBRARY = {
     "one_short": [300],
     "one_long": [800],
@@ -51,8 +51,7 @@ PATTERN_LIBRARY = {
     "five_medium": [250, 100, 250, 100, 250, 100, 250, 100, 250],
     "sos": [100, 100, 100, 100, 100, 300, 400, 100, 400, 100, 400, 300, 100, 100, 100, 100, 100],
 }
-# Default pattern of every class that can alert. The user can change it in the page.
-# The home sounds (speech, music, pets...) have no pattern because they never alert
+# Default pattern of every class that can alert
 PATTERNS = {"alarm": "three_medium", "siren": "three_very_long", "glass_breaking": "two_quick",
             "door_knock_bell": "two_short", "door_slam": "one_long", "crying": "three_short",
             "scream_shout": "long_short"}
@@ -79,7 +78,6 @@ def load_model(model_file):
     classes = checkpoint["classes"]
     data = np.load(OUT_DIR / f"{features}.npz")
     mean, std = float(data["mean"]), float(data["std"])
-    # Same input as in training: log-Mel or CQT for the CNN, Cnn14 embedding for linear, waveform for fine-tuned PANNs
     if features.startswith("logmel"):
         n_fft = int(data["n_fft"])
         to_input = lambda window: logmel(window, n_fft)
@@ -91,7 +89,7 @@ def load_model(model_file):
     else:
         to_input = lambda window: window
 
-    model = make_model(model_type, 2048, len(classes))    # Size of the Cnn14 embedding
+    model = make_model(model_type, 2048, len(classes))
     model.load_state_dict(checkpoint["state_dict"])
     model.eval()
     torch.set_num_threads(1 if model_type == "cnn" else ALL_THREADS)
@@ -118,7 +116,6 @@ class Detector:
         self.blocks = queue.Queue()    # 0.5 s blocks of audio from the microphone or from a simulated clip
         self.stream = None    # microphone stream while listening
         self.simulating = False
-        # Class of the clip being simulated, and whether the page asked to stop it
         self.simulated_event, self.stop_requested = None, False
         self.clips = test_clips()
         self.model_name, self.classes, self.predict = None, [], None
@@ -147,7 +144,6 @@ class Detector:
             if command["type"] == "listen":
                 self.start_mic() if command["on"] else self.stop_mic()
             elif command["type"] == "model":
-                # The name comes from the page: only models of the models folders are accepted
                 if command["name"] not in list_models(self.models_dirs):
                     raise ValueError(f"Unknown model: {command['name']}")
                 # Load first, so if it fails the previous model stays selected
@@ -155,13 +151,11 @@ class Detector:
                 self.model_name = command["name"]
                 self.reset()
             elif command["type"] == "settings":
-                # Only classes with a vibration pattern can alert: the home sounds can never be activated
                 unknown = set(command["events"]) - set(PATTERNS)
                 if unknown:
                     raise ValueError(f"These events cannot alert: {sorted(unknown)}")
                 self.events, self.threshold = set(command["events"]), float(command["threshold"])
             elif command["type"] == "pattern":
-                # Only the classes that can alert have a pattern, and only patterns of the library can be chosen
                 if command["event"] not in PATTERNS:
                     raise ValueError(f"This event cannot alert: {command['event']}")
                 if command["name"] not in PATTERN_LIBRARY:
@@ -214,21 +208,27 @@ class Detector:
             self.on_message(self.status())
 
     def run(self):
-        """Process every 0.5 s block: slide the 2 s window, classify it and send the result to the pages."""
+        """Process every 0.5 s block and send the result to the pages."""
         while True:
-            block = self.blocks.get()
-            self.n_blocks += 1
-            if self.n_blocks <= 0:    # startup click of the microphone
-                continue
-            self.window = np.concatenate([self.window[len(block):], block])
-            level_db = float(10 * np.log10(np.mean(block ** 2) + 1e-10))
-            frame = {"type": "frame", "level_db": round(level_db, 1),
-                     "spectrogram": np.round(logmel(block, 1024)).astype(int).T.tolist()}    # 64 bands x 51 frames
-            if self.predict is not None:
-                probabilities = self.predict(self.window)
-                frame["probabilities"] = {cls: round(float(p), 3) for cls, p in zip(self.classes, probabilities)}
-                self.decide(probabilities, float(10 * np.log10(np.mean(self.window ** 2) + 1e-10)))
-            self.on_message(frame)
+            frame = self.process_block(self.blocks.get())
+            if frame is not None:
+                self.on_message(frame)
+
+    def process_block(self, block):
+        """Slide the 2 s window with a new 0.5 s block, classify it and decide if it alerts.
+        Returns the frame for the pages, or None for the blocks skipped at startup."""
+        self.n_blocks += 1
+        if self.n_blocks <= 0:
+            return None
+        self.window = np.concatenate([self.window[len(block):], block])
+        level_db = float(10 * np.log10(np.mean(block ** 2) + 1e-10))
+        frame = {"type": "frame", "level_db": round(level_db, 1),
+                 "spectrogram": np.round(logmel(block, 1024)).astype(int).T.tolist()}
+        if self.predict is not None:
+            probabilities = self.predict(self.window)
+            frame["probabilities"] = {cls: round(float(p), 3) for cls, p in zip(self.classes, probabilities)}
+            self.decide(probabilities, float(10 * np.log10(np.mean(self.window ** 2) + 1e-10)))
+        return frame
 
     def decide(self, probabilities, level_db):
         """Alert when the same selected event is the most likely one, above the threshold, in 2 windows in a row."""

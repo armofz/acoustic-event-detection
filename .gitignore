@@ -14,6 +14,7 @@ venv/
 # Data folders
 data/raw
 data/processed
+results/
 
 # MLflow
 mlflow.db
